@@ -9,7 +9,16 @@ import type { ListQuery, Product, ProductInput, ProductStatus } from "./types";
 // fejlesztésnél egy .data/products.json fájl.
 // ---------------------------------------------------------------------
 
-const DB_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL || "";
+// A Vercel–Neon összekötés előtagot tehet a változó elé (pl. STORAGE_DATABASE_URL),
+// ezért bármelyik *DATABASE_URL / *POSTGRES_URL nevű változót elfogadjuk.
+function findDbUrl() {
+  const env = process.env;
+  if (env.DATABASE_URL) return env.DATABASE_URL;
+  if (env.POSTGRES_URL) return env.POSTGRES_URL;
+  const key = Object.keys(env).find((k) => /(^|_)DATABASE_URL$/.test(k)) || Object.keys(env).find((k) => /(^|_)POSTGRES_URL$/.test(k));
+  return key ? env[key] || "" : "";
+}
+const DB_URL = findDbUrl();
 const useSql = !!DB_URL;
 
 export function slugify(s: string) {
