@@ -3,7 +3,8 @@ import { put, del } from "@vercel/blob";
 import { promises as fs } from "fs";
 import path from "path";
 
-const useBlob = !!process.env.BLOB_READ_WRITE_TOKEN;
+// Vercel Blob: régi (token) vagy új (OIDC + BLOB_STORE_ID) azonosítással
+const useBlob = !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
 
 export async function saveImage(file: File): Promise<string> {
   const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";

@@ -9,7 +9,7 @@ Next.js 15 alapú webshop-jellegű oldal online fizetés nélkül. A vevők „�
    - **Parancssorból:** a mappában `npm i -g vercel`, majd `vercel` és `vercel --prod`.
    Az „Other/static” mód itt nem működik, mert ez Next.js projekt. A Vercel magától felismeri.
 
-2. **Képtároló (Vercel Blob):** a projektben *Storage → Create → Blob*. Hozzáférésnek a **Public** beállítást válaszd, majd kösd a projekthez (*Connect*). Ez automatikusan beállítja a `BLOB_READ_WRITE_TOKEN` változót.
+2. **Képtároló (Vercel Blob):** a projektben *Storage → Create → Blob*. Hozzáférésnek a **Public** beállítást válaszd, majd kösd a projekthez (*Connect*). Ez automatikusan beállítja a `BLOB_STORE_ID` (vagy régebben a `BLOB_READ_WRITE_TOKEN`) változót.
 
 3. **Adatbázis (Neon Postgres, ingyenes csomag):** *Storage → Create → Neon (Postgres)*, majd *Connect* a projekthez. Ez beállítja a `DATABASE_URL` változót. A táblát az oldal az első indításkor magától létrehozza.
 
