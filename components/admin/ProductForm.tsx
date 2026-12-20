@@ -16,23 +16,77 @@ const MAX_IMG = 8;
 
 type Img = { key: string; url?: string; preview?: string; error?: string };
 
-// Kép kicsinyítése feltöltés előtt (max. 1600 px, JPEG) – gyorsabb, és belefér a limitbe.
-async function shrink(file: File): Promise<Blob> {
+// Vízjel szövege – ha a domain változik, elég itt átírni.
+const WATERMARK = "COCONAS.HU";
+
+// Kép betöltése: előbb createImageBitmap (a kép EXIF-forgatását is figyelembe veszi),
+// ha az nem megy (pl. iPhone HEIC Safariban), akkor <img> elemmel.
+async function decode(file: File): Promise<{ src: CanvasImageSource; w: number; h: number }> {
   try {
-    const bmp = await createImageBitmap(file);
-    const max = 1600;
-    const r = Math.min(1, max / Math.max(bmp.width, bmp.height));
-    const w = Math.round(bmp.width * r);
-    const h = Math.round(bmp.height * r);
-    const c = document.createElement("canvas");
-    c.width = w;
-    c.height = h;
-    c.getContext("2d")!.drawImage(bmp, 0, 0, w, h);
-    return await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej()), "image/jpeg", 0.85));
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    return { src: bmp, w: bmp.width, h: bmp.height };
   } catch {
-    if (/^image\/(jpeg|png|webp)$/.test(file.type)) return file;
-    throw new Error("Ezt a képformátumot a böngésző nem tudja megnyitni (pl. HEIC). Mentsd JPG-ként.");
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.src = url;
+    try {
+      await img.decode();
+    } catch {
+      URL.revokeObjectURL(url);
+      throw new Error("Ezt a képformátumot a böngésző nem tudja megnyitni (pl. HEIC). Mentsd JPG-ként.");
+    }
+    return { src: img, w: img.naturalWidth, h: img.naturalHeight };
   }
+}
+
+// Átlós, ismétlődő, áttetsző vízjel a kép teljes felületén.
+function drawWatermark(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  const size = Math.max(18, Math.round(Math.min(w, h) * 0.05));
+  ctx.save();
+  ctx.font = `600 ${size}px "Cormorant Garamond", Georgia, "Times New Roman", serif`;
+  try {
+    (ctx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${Math.round(size * 0.25)}px`;
+  } catch {}
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const tw = ctx.measureText(WATERMARK).width + size * 2.2;
+  const th = size * 4.2;
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate(-Math.PI / 6);
+  const diag = Math.hypot(w, h);
+  ctx.lineWidth = Math.max(1, size / 22);
+  ctx.strokeStyle = "rgba(0,0,0,0.10)";
+  ctx.fillStyle = "rgba(255,255,255,0.32)";
+  let row = 0;
+  for (let y = -diag / 2; y < diag / 2 + th; y += th, row++) {
+    const off = row % 2 ? tw / 2 : 0;
+    for (let x = -diag / 2 - tw; x < diag / 2 + tw; x += tw) {
+      ctx.strokeText(WATERMARK, x + off, y);
+      ctx.fillText(WATERMARK, x + off, y);
+    }
+  }
+  ctx.restore();
+}
+
+// Kép kicsinyítése (max. 1600 px, JPEG) és vízjelezése feltöltés előtt.
+async function shrink(file: File, watermark: boolean): Promise<Blob> {
+  const { src, w: ow, h: oh } = await decode(file);
+  const max = 1600;
+  const r = Math.min(1, max / Math.max(ow, oh));
+  const w = Math.round(ow * r);
+  const h = Math.round(oh * r);
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d")!;
+  ctx.drawImage(src, 0, 0, w, h);
+  if (watermark) {
+    try {
+      await document.fonts?.load(`600 40px "Cormorant Garamond"`);
+    } catch {}
+    drawWatermark(ctx, w, h);
+  }
+  return await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("A kép feldolgozása nem sikerült."))), "image/jpeg", 0.86));
 }
 
 export default function ProductForm({ product, brands, copyFrom }: { product?: Product; brands: string[]; copyFrom?: Product }) {
@@ -56,6 +110,7 @@ export default function ProductForm({ product, brands, copyFrom }: { product?: P
   const [savedCount, setSavedCount] = useState(0);
   const [saving, setSaving] = useState(false);
   const [over, setOver] = useState(false);
+  const [watermark, setWatermark] = useState(true);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const uploading = images.some((i) => !i.url && !i.error);
@@ -77,7 +132,7 @@ export default function ProductForm({ product, brands, copyFrom }: { product?: P
       while (n < fresh.length) {
         const it = fresh[n++];
         try {
-          const blob = await shrink(it.file);
+          const blob = await shrink(it.file, watermark);
           const fd = new FormData();
           fd.append("file", new File([blob], "kep.jpg", { type: blob.type || "image/jpeg" }));
           const r = await fetch("/api/admin/upload", { method: "POST", body: fd });
@@ -165,6 +220,10 @@ export default function ProductForm({ product, brands, copyFrom }: { product?: P
           <span style={{ fontSize: 13, color: "var(--muted)" }}>Telefonon a galériából, gépen ide is húzhatod őket. Egyszerre többet is kijelölhetsz.</span>
           <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
         </div>
+        <label className="toggle" style={{ padding: "10px 12px" }}>
+          <input type="checkbox" checked={watermark} onChange={(e) => setWatermark(e.target.checked)} />
+          Vízjel az új képekre ({WATERMARK})
+        </label>
         {images.length > 0 && (
           <div className="imgs">
             {images.map((im, i) => (
